@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoDesk — бронювання коворкінгу</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2430; --muted:#6b7280; --accent:#2563eb; --free:#16a34a; --busy:#dc2626; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--ink); color:#fff; padding:14px 24px; display:flex; justify-content:space-between; align-items:center; }
+  header b { font-size:18px; }
+  main { max-width:1000px; margin:24px auto; padding:0 16px; display:grid; gap:16px; }
+  section { background:var(--card); border-radius:10px; padding:18px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  h2 { margin:0 0 12px; font-size:17px; }
+  input, select, button { font:inherit; padding:7px 10px; border:1px solid #d1d5db; border-radius:6px; }
+  button { background:var(--accent); color:#fff; border:0; cursor:pointer; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .map { position:relative; height:320px; background:#eef2f7; border-radius:8px; margin-top:12px; }
+  .seat { position:absolute; width:64px; height:44px; border-radius:6px; color:#fff; font-size:12px; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+  .seat.free { background:var(--free); } .seat.busy { background:var(--busy); cursor:not-allowed; }
+  .seat.selected { outline:3px solid var(--ink); }
+  table { width:100%; border-collapse:collapse; } td, th { text-align:left; padding:6px; border-bottom:1px solid #eee; }
+  #msg { color:var(--muted); min-height:1.5em; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header><b>CoDesk</b><span id="who">Гість</span></header>
+<main>
+  <section id="auth">
+    <h2>Вхід / реєстрація</h2>
+    <div class="row">
+      <input id="name" placeholder="Ім'я">
+      <input id="email" type="email" placeholder="Email">
+      <input id="phone" placeholder="+380…">
+      <input id="password" type="password" placeholder="Пароль (≥ 8)">
+      <button onclick="register()">Зареєструватися</button>
+      <button onclick="login()">Увійти</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Карта місць</h2>
+    <div class="row">
+      <select id="location"></select>
+      <input id="date" type="date">
+      <input id="from" type="time" step="1800" value="10:00">
+      <input id="to" type="time" step="1800" value="12:00">
+      <select id="type"><option value="">Усі типи</option><option value="hot_desk">Гаряче місце</option>
+        <option value="fixed_desk">Закріплене місце</option><option value="meeting_room">Переговорна</option></select>
+      <button onclick="loadMap()">Показати</button>
+      <button onclick="book()">Забронювати</button>
+    </div>
+    <div id="map" class="map"></div>
+  </section>
+
+  <section>
+    <h2>Мої бронювання</h2>
+    <table><thead><tr><th>#</th><th>Місце</th><th>Час</th><th>Статус</th><th>Сума</th><th></th></tr></thead>
+      <tbody id="bookings"></tbody></table>
+  </section>
+  <div id="msg"></div>
+</main>
+<script>
+let token = localStorage.getItem("token"), selected = null;
+const $ = id => document.getElementById(id);
+const say = t => $("msg").textContent = t;
+async function api(path, opts = {}) {
+  const headers = {"Content-Type": "application/json", ...(token ? {Authorization: "Bearer " + token} : {})};
+  const r = await fetch("/api" + path, {...opts, headers});
+  const body = r.status === 204 ? null : await r.json();
+  if (!r.ok) throw new Error(body?.detail?.[0]?.msg || body?.detail || r.statusText);
+  return body;
+}
+const val = id => $(id).value;
+async function register() {
+  try { await api("/auth/register", {method:"POST", body: JSON.stringify({name:val("name"), email:val("email"), phone:val("phone"), password:val("password"), consent:true})}); say("Зареєстровано, увійдіть"); }
+  catch (e) { say(e.message); }
+}
+async function login() {
+  try { token = (await api("/auth/login", {method:"POST", body: JSON.stringify({email:val("email"), password:val("password")})})).access_token;
+    localStorage.setItem("token", token); await whoami(); }
+  catch (e) { say(e.message); }
+}
+async function whoami() {
+  if (!token) return;
+  try { const u = await api("/me"); $("who").textContent = u.name + " (" + u.role + ")"; $("auth").classList.add("hidden"); loadBookings(); }
+  catch { token = null; localStorage.removeItem("token"); }
+}
+const iso = t => val("date") + "T" + t + ":00";
+async function loadLocations() {
+  const locs = await api("/locations");
+  $("location").innerHTML = locs.map(l => `<option value="${l.id}">${l.name} — вільно ${l.free_now}</option>`).join("");
+}
+async function loadMap() {
+  if (!val("location")) return;
+  const q = new URLSearchParams({starts_at: iso(val("from")), ends_at: iso(val("to"))});
+  if (val("type")) q.set("type", val("type"));
+  const spaces = await api(`/locations/${val("location")}/map?` + q);
+  $("map").innerHTML = spaces.map(s => `<div class="seat ${s.status}${s.id===selected?' selected':''}" style="left:${s.x}px;top:${s.y}px"
+      title="${s.type}, ${s.capacity} ос., ${s.hourly_price} грн/год" onclick="pick(${s.id}, '${s.status}')">${s.code}</div>`).join("");
+}
+function pick(id, status) { if (status === "free") { selected = id; loadMap(); } }
+async function book() {
+  if (!selected) return say("Оберіть вільне місце на карті");
+  try { const b = await api("/bookings", {method:"POST", body: JSON.stringify({space_id:selected, starts_at:iso(val("from")), ends_at:iso(val("to"))})});
+    say(`Створено бронювання #${b.id} на ${b.price} грн — очікує оплати 10 хв`); selected = null; loadMap(); loadBookings(); }
+  catch (e) { say(e.message); }
+}
+async function loadBookings() {
+  const list = await api("/bookings");
+  $("bookings").innerHTML = list.map(b => `<tr><td>${b.id}</td><td>${b.space_id}</td><td>${b.starts_at.replace("T"," ")} – ${b.ends_at.slice(11,16)}</td>
+    <td>${b.status}</td><td>${b.price}</td><td>${["pending","confirmed"].includes(b.status) ? `<button onclick="cancelB(${b.id})">Скасувати</button>` : ""}</td></tr>`).join("");
+}
+async function cancelB(id) { try { const b = await api(`/bookings/${id}/cancel`, {method:"POST"}); say(`Скасовано, повернення ${b.refund} грн`); loadBookings(); loadMap(); } catch (e) { say(e.message); } }
+const t = new Date(Date.now() + 864e5); $("date").value = t.toISOString().slice(0,10);
+setInterval(loadMap, 5000); // FR2-03: refresh statuses ≤ 5 s
+loadLocations().then(loadMap); whoami();
+</script>
+</body>
+</html>
