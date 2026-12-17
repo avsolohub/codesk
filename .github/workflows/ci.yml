@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: codesk
+          POSTGRES_USER: codesk
+          POSTGRES_PASSWORD: codesk
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U codesk" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Static analysis (ruff)
+        run: ruff check app tests
+      - name: Code metrics (radon)
+        run: radon cc app -s -a | tee radon.txt
+      - name: Unit & API tests (SQLite)
+        run: pytest --cov=app --cov-report=xml --cov-report=term --junitxml=junit.xml
+      - name: Smoke test on PostgreSQL
+        env:
+          DATABASE_URL: postgresql+psycopg://codesk:codesk@localhost:5432/codesk
+        run: |
+          python -m app.seed
+          python -c "from app.db import SessionLocal; from app.models import Space; s=SessionLocal(); print('spaces:', s.query(Space).count())"
+      - name: Upload reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: |
+            coverage.xml
+            junit.xml
+            radon.txt
+
+  docker:
+    needs: lint-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t codesk:${{ github.sha }} .
+      - name: Run container and check health
+        run: |
+          docker compose up -d --build
+          for i in $(seq 1 30); do curl -sf http://localhost:8000/health && break; sleep 2; done
+          curl -sf http://localhost:8000/api/locations
+          docker compose down
+      - name: Save image artifact
+        run: docker save codesk:${{ github.sha }} | gzip > codesk-image.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codesk-image
+          path: codesk-image.tar.gz
