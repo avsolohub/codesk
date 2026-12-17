@@ -1,0 +1,21 @@
+﻿....................                                                     [100%]
+
+---------- coverage: platform win32, python 3.12.10-final-0 ----------
+Name              Stmts   Miss  Cover
+-------------------------------------
+app\__init__.py       0      0   100%
+app\api.py          155     11    93%
+app\config.py        20      0   100%
+app\db.py            14      0   100%
+app\deps.py          26      4    85%
+app\main.py          20      0   100%
+app\models.py        86      0   100%
+app\rules.py         57      4    93%
+app\schemas.py       71      0   100%
+app\security.py      29      2    93%
+app\seed.py          23      2    91%
+app\services.py      57      2    96%
+-------------------------------------
+TOTAL               558     25    96%
+
+20 passed in 4.35s
