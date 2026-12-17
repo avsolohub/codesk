@@ -1,5 +1,9 @@
 # CoDesk — веб-система бронювання коворкінг-просторів
 
+[![CI](https://github.com/avsolohub/codesk/actions/workflows/ci.yml/badge.svg)](https://github.com/avsolohub/codesk/actions/workflows/ci.yml)
+
+Репозиторій: https://github.com/avsolohub/codesk · Дошка задач: https://github.com/users/avsolohub/projects/1 · Етапи: [Milestones](https://github.com/avsolohub/codesk/milestones)
+
 Прототип кваліфікаційної роботи бакалавра «Веб-система бронювання коворкінг-просторів із керуванням робочими місцями».
 Автор: Сологуб А. В., група 641п, ХАІ. Вимоги — специфікація з курсового проєкту «Аналіз вимог до ПЗ» (FR1–FR8, BRL-01…14).
 
